@@ -48,3 +48,15 @@ it_does_not_move_files_from_day_directory_to_month_directory_when_excluding_file
   roll_repository_daily_to_monthly "tmp/43f" "2019" "7" "12" false
   ! test -f "tmp/43f/2019/m12/test_file"
 }
+
+it_moves_only_entries_modified_before_local_midnight() {
+  local today="$(date +%Y%m%d)"
+  local yesterday="$(relative_to_now -1d +%Y%m%d)"
+  touch -t "${yesterday}2359.59" "tmp/43f/2019/d07/before midnight"
+  touch -t "${today}0000.00" "tmp/43f/2019/d07/at midnight"
+
+  roll_repository_daily_to_monthly "tmp/43f" "2019" "7" "12" false
+
+  test -f "tmp/43f/2019/m12/before midnight"
+  test -f "tmp/43f/2019/d07/at midnight"
+}
