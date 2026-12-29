@@ -748,7 +748,8 @@ function roll_repository_daily_to_monthly() {
 	if does_repository_exist "$repo"; then
 		local src
 		local dst
-		local mtime=''
+		local today mtime
+		local -a stat_args
 		printf -v src "%s/%d/d%02d" "$repo" "$year" "$(( 10#$day ))"
 		printf -v dst "%s/%d/m%02d" "$repo" "$year" "$(( 10#$month ))"
 		$verbose && echo -n $'\n'"    Moving files & directories from '$src' to '$dst' ("
@@ -756,14 +757,26 @@ function roll_repository_daily_to_monthly() {
 			$verbose && echo -n "including"
 		else
 			$verbose && echo -n "excluding"
-			mtime='-mtime +0'
+			# BSD and GNU find round -mtime in opposite directions. Compare
+			# against local midnight instead of counting 24-hour periods.
+			today="$(date +%Y-%m-%d)" || return 1
+			case "$(uname)" in
+				Darwin|OpenBSD) stat_args=(-f %Sm -t %Y-%m-%d) ;;
+				Linux) stat_args=(-c %y) ;;
+				*) return 1 ;;
+			esac
 		fi
 		$verbose && echo -n " those modified today)... "
 
-		# step through all the matching (i.e. with or without a modification date of today) in the src dir and move them to dst
+		# Move eligible entries from src to dst.
 		while IFS= read -r line; do
 			# don't bother processing an empty line or is the src directory itself
 			if [ -n "$line" ]; then
+				if ! $mtime_today; then
+					mtime="$(stat "${stat_args[@]}" "$line")" || return 1
+					# GNU stat includes the time after the ISO date.
+					[[ "${mtime%% *}" < "$today" ]] || continue
+				fi
 				$verbose && echo -n $'\n'"      '$line'... "
 				if $dry_run || mv "$line" "$dst/"; then
 					$verbose && echo "Done."
@@ -773,7 +786,7 @@ function roll_repository_daily_to_monthly() {
 				    success=false
 				fi
 			fi
-		done <<< "$(find "$src" -mindepth 1 -maxdepth 1 $mtime| sort)"
+		done <<< "$(find "$src" -mindepth 1 -maxdepth 1 | sort)"
 
 		$verbose && echo "Done."
 	else
